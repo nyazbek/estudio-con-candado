@@ -11,14 +11,15 @@ $d="$env:TEMP\estudio-pruebas\ctatajo-$(Get-Date -f HHmmss)"; New-Item -ItemType
 $h=New-Home ('atajo-'+(Get-Date -f HHmmss)) "$d\falso.exe" 'X' 3 60 'Ctrl+Alt+J'
 function Hotkey { [HK]::Teclas(0x11,0x12,0x4A) }
 function Popup { [HK]::Frente() -eq "$($p.Id)|Idea para el inbox" }
-function Send($k){ if(Popup){ [Windows.Forms.SendKeys]::SendWait($k); $true }else{ $false } }
+function Quien { $f=[HK]::Frente(); "al frente: $((Get-Process -Id ([int]$f.Split('|')[0]) -ErrorAction SilentlyContinue).Name), mouse: $([Windows.Forms.Cursor]::Position)" }
+function Send($k){ if(Popup){ [Windows.Forms.SendKeys]::SendWait($k); $true }else{ "     sin foco; $(Quien)" | Out-Host; $false } }
 try{
 Start-App $h; $main=$w
 Check 'muestra el atajo' ((Text UltimaIdea) -like 'Ctrl+Alt+J*')
 Type-In TextoTarea 'Leer'; Click AgregarTarea; Click Principal; $null=Wait-That {(Text Detalle) -like 'Período*'}
 $main.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).SetWindowVisualState('Minimized'); Start-Sleep -Milliseconds 700
 $antes=[HK]::GetForegroundWindow()
-Hotkey; Check 'abre la ventanita con el foco, con Estudio minimizado' (Wait-That {Popup} 5)
+"     antes; $(Quien)"; Hotkey; Check 'abre la ventanita con el foco, con Estudio minimizado' (Wait-That {Popup} 5)
 $script:w=$A::FromHandle([HK]::GetForegroundWindow()); if(Popup){Shot 'atajo'}; $script:w=$main
 $null=Send 'idea desde otro programa'; Check 'Enter la acepta' (Send '{ENTER}')
 Check 'se cierra y devuelve el foco' (Wait-That {[HK]::GetForegroundWindow() -eq $antes} 5)

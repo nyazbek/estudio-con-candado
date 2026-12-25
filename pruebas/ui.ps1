@@ -2,7 +2,7 @@
 $A=[Windows.Automation.AutomationElement]; $Scope=[Windows.Automation.TreeScope]
 $script:ok=0;$script:mal=0
 function New-Home($name,$ct,$bloque,$gracia,$espera,$atajo='',$vaciar=$false,$programas=@()){ $h="$env:TEMP\estudio-pruebas\$name"; New-Item -ItemType Directory -Force "$h\vault"|Out-Null
- $j=@{ColdTurkey=$ct;Bloque=$bloque;Vault="$h\vault";Carpeta='Estudio';GraciaMin=$gracia;EsperaMin=$espera;Atajo=$atajo;Vaciar=$vaciar;Programas=@($programas)}|ConvertTo-Json
+ $j=@{ColdTurkey=$ct;Bloque=$bloque;Vault="$h\vault";Carpeta='Estudio';GraciaMin=$gracia;EsperaMin=$espera;EmergenciaMin=0.1;Atajo=$atajo;Vaciar=$vaciar;Programas=@($programas)}|ConvertTo-Json
  [IO.File]::WriteAllText("$h\config.json",$j); $h }
 function Start-App($h){ $env:ESTUDIO_HOME=$h; $p=Start-Process $exe -PassThru; $script:p=$p
  Wait-That {$p.Refresh(); $p.MainWindowHandle -ne 0} 15 | Out-Null; $script:w=$A::FromHandle($p.MainWindowHandle) }

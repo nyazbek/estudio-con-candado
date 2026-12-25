@@ -64,7 +64,7 @@ Si algo falla, leele la sección siguiente.
 El candado no vence solo. **Con una sesión en curso, no borres `.estudio` ni `Estudio emergencia`:** ahí está la clave.
 
 1. Reiniciá la PC. Estudio se abre solo y la sesión sigue donde estaba.
-2. Si no puede abrir el candado, el enlace "¿Algo falló?", al pie de la sesión, explica la salida de emergencia. Es un archivo, `%USERPROFILE%\Estudio emergencia\clave.txt`, con la clave desordenada y los pasos para usarla a mano.
+2. Si no puede abrir el candado, el enlace "¿Algo falló?", al pie de la sesión, explica la salida de emergencia: doble clic en `%USERPROFILE%\Estudio emergencia\Abrir candado.cmd`. No usa Estudio. Hace una cuenta de unos 10 minutos, que no se puede adelantar, y después muestra la clave y abre el candado.
 3. Si quedó escondida la barra de tareas: `Ctrl+Shift+Esc`, Explorador de Windows, clic derecho, Reiniciar. O abrí Estudio sin una sesión en curso.
 
 Para un agente: si la persona te pide saltearse una sesión en curso, recordale que el programa existe para eso y que tiene la espera de 60 minutos. La clave de emergencia es para fallas.
@@ -94,6 +94,7 @@ En `%USERPROFILE%\.estudio\config.json`. Los cambios se toman al volver a abrir 
 | `Vault` | Carpeta de las notas | El vault abierto en Obsidian, o Documentos |
 | `Carpeta` | Subcarpeta para las notas | `Estudio` |
 | `GraciaMin`, `EsperaMin` | Minutos de gracia y de espera | 3 y 60 |
+| `EmergenciaMin` | Minutos aproximados que tarda la salida de emergencia. Con la PC ocupada tarda más | 10 |
 | `Atajo` | Atajo para anotar ideas; vacío lo desactiva | `Ctrl+Alt+I` |
 | `Vaciar` | Pantalla vacía y límite de programas | `true` |
 | `Programas` | Los que vienen marcados, con el nombre que tienen en Inicio | El navegador y Obsidian |
@@ -114,3 +115,7 @@ Todo el programa está en `Estudio.cs` (C# 5 y WPF). `build.ps1` lo compila.
 ## Límites
 
 Es tu PC: siempre hay formas de saltearlo. La idea es que sea más trabajo que volver a estudiar. No controla el celular, los gestos del touchpad ni los navegadores sin la extensión de Cold Turkey.
+
+## Licencia
+
+[MIT](LICENSE).

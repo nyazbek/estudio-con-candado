@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -31,6 +32,7 @@ public class Config
     public string Carpeta = "Estudio";
     public double GraciaMin = 3;
     public double EsperaMin = 60;
+    public double EmergenciaMin = 10;     // lo que tarda la salida de emergencia
     public string Atajo = "Ctrl+Alt+I";   // anota una idea desde cualquier programa; vacío lo desactiva
     public bool Vaciar = true;            // sin barra de tareas, menú Inicio ni escritorio durante la sesión
     public string[] Programas;            // vienen marcados: nombre como en Inicio, o ruta a un .exe; si falta, el navegador y Obsidian
@@ -200,28 +202,99 @@ public static class Disco
     public static string Cifrar(string t) { return Convert.ToBase64String(ProtectedData.Protect(Utf8.GetBytes(t), null, DataProtectionScope.CurrentUser)); }
     public static string Descifrar(string t) { return Utf8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(t), null, DataProtectionScope.CurrentUser)); }
 
-    // El candado no vence solo. Esta copia permite abrirlo a mano si se pierde o se daña sesion.json;
-    // va desordenada para que usarla como atajo cueste trabajo.
+    // El candado no vence solo. Esta copia permite abrirlo sin Estudio si se pierde o se daña sesion.json. Para que no sirva
+    // de atajo, la clave va cifrada con el resultado de elevar 3 al cuadrado muchas veces seguidas, módulo N (Rivest, Shamir y
+    // Wagner, 1996). Quien conoce los factores de N lo calcula al instante; sin ellos hay que hacer los pasos uno por uno.
     public static readonly string DirEmergencia = Environment.GetEnvironmentVariable("ESTUDIO_HOME") != null ? Path.Combine(Dir, "emergencia")
         : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Estudio emergencia");
+    const int Tanda = 1000;   // igual que en el guion
 
-    public static void GuardarEmergencia(string bloque, string clave, string exe)
+    static BigInteger Entero(byte[] b) { return new BigInteger(b.Reverse().Concat(new byte[] { 0 }).ToArray()); }
+
+    // Cuántos pasos entran en esos minutos en esta PC, según la mediana de varias mediciones.
+    static int Pasos(double minutos, BigInteger n)
     {
-        string dir = DirEmergencia;
-        Directory.CreateDirectory(dir);
-        var letras = clave.Select((c, i) => (i + 1) + " = " + c).OrderBy(x => Guid.NewGuid());
-        Escribir(Path.Combine(dir, "clave.txt"),
-            "Solo para cuando el programa Estudio no pueda abrir el candado.\r\n\r\n"
-            + "Clave del bloque \"" + bloque + "\", sesión del " + DateTime.Now.ToString("yyyy-MM-dd HH:mm") + ".\r\n"
-            + "1. Ordená los " + clave.Length + " caracteres de abajo por su número: esa es la CLAVE.\r\n"
-            + "2. En la barra de direcciones del Explorador escribí powershell y apretá Enter.\r\n"
-            + "3. Pegá esta línea con tu clave en lugar de CLAVE:\r\n\r\n"
-            + "& \"" + exe + "\" -stop \"" + bloque + "\" -password CLAVE\r\n\r\n"
-            + "4. Si Estudio está abierto, volvé a su página de ayuda y tocá \"Ya abrí el candado\".\r\n"
-            + "   Si Estudio no abre, borrá sesion.json y sesion.bak.json de " + Dir + ". Hacelo recién después del paso 3.\r\n"
-            + "5. Si no ves la barra de tareas: Ctrl+Shift+Esc, buscá Explorador de Windows, clic derecho, Reiniciar.\r\n\r\n"
-            + string.Join("\r\n", letras) + "\r\n", null);
+        var e = BigInteger.Pow(2, Tanda);
+        BigInteger x = 3;
+        var medidas = new List<double>();
+        for (int i = 0; i < 25; i++)
+        {
+            var r = Stopwatch.StartNew();
+            x = BigInteger.ModPow(x, e, n);
+            medidas.Add(r.Elapsed.TotalSeconds);
+        }
+        return (int)Math.Min(2000000, Math.Max(1, Math.Ceiling(minutos * 60 / medidas.OrderBy(m => m).ElementAt(12)))) * Tanda;
     }
+
+    public static void GuardarEmergencia(string bloque, string clave, string exe, double minutos)
+    {
+        BigInteger n, phi;
+        using (var rsa = new RSACryptoServiceProvider(2048))
+        {
+            rsa.PersistKeyInCsp = false;
+            var k = rsa.ExportParameters(true);
+            BigInteger p = Entero(k.P), q = Entero(k.Q);
+            n = p * q; phi = (p - 1) * (q - 1);
+        }
+        int pasos = Pasos(minutos, n);
+        BigInteger x = BigInteger.ModPow(3, BigInteger.ModPow(2, pasos, phi), n);
+        byte[] letras = Encoding.ASCII.GetBytes(clave);
+        string cifrada, control;
+        using (var h = SHA256.Create())
+        {
+            byte[] m = h.ComputeHash(x.ToByteArray());
+            cifrada = Convert.ToBase64String(letras.Select((c, i) => (byte)(c ^ m[i])).ToArray());
+            control = Convert.ToBase64String(h.ComputeHash(letras));
+        }
+        Func<string, string> texto = v => Regex.Replace(v, "['‘’‚‛]", "$0$0");
+        string guion = Guion.Replace("@PASOS@", pasos.ToString()).Replace("@N@", n.ToString()).Replace("@CIFRADA@", cifrada).Replace("@CONTROL@", control)
+            .Replace("@DATOS@", texto(Dir)).Replace("@EXE@", texto(exe)).Replace("@BLOQUE@", texto(bloque));
+        Directory.CreateDirectory(DirEmergencia);
+        // PowerShell 5.1 necesita la marca inicial para leer los acentos.
+        Escribir(Path.Combine(DirEmergencia, "abrir.ps1"), "\uFEFF" + guion.Replace("\r\n", "\n").Replace("\n", "\r\n") + "\r\n", null);
+        Escribir(Path.Combine(DirEmergencia, "Abrir candado.cmd"), "@powershell -NoProfile -ExecutionPolicy Bypass -File \"%~dp0abrir.ps1\"\r\n@pause\r\n", null);
+        File.Delete(Path.Combine(DirEmergencia, "clave.txt"));   // de versiones anteriores
+    }
+
+    const string Guion = @"# Hace la cuenta que protege la clave y abre el candado. No usa el programa Estudio.
+$exe = '@EXE@'
+$bloque = '@BLOQUE@'
+$pasos = @PASOS@
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Numerics
+$n = [Numerics.BigInteger]::Parse('@N@')
+$cifrada = [Convert]::FromBase64String('@CIFRADA@')
+$x = [Numerics.BigInteger]3
+$tanda = 1000
+$e = [Numerics.BigInteger]::Pow(2, $tanda)
+Write-Host ""Salida de emergencia de Estudio. Bloque: $bloque""
+Write-Host 'Dejá esta ventana abierta. Si la cerrás, la cuenta empieza de cero.'
+$reloj = [Diagnostics.Stopwatch]::StartNew()
+for ($i = $tanda; $i -le $pasos; $i += $tanda) {
+  $x = [Numerics.BigInteger]::ModPow($x, $e, $n)
+  $faltan = [math]::Ceiling($reloj.Elapsed.TotalMinutes / $i * ($pasos - $i))
+  Write-Progress -Activity 'Calculando la clave' -Status ""Faltan unos $faltan min"" -PercentComplete (100 * $i / $pasos)
+}
+Write-Progress -Activity 'Calculando la clave' -Completed
+$sha = [Security.Cryptography.SHA256]::Create()
+$mascara = $sha.ComputeHash($x.ToByteArray())
+$clave = -join (0..($cifrada.Length - 1) | ForEach-Object { [char]($cifrada[$_] -bxor $mascara[$_]) })
+if ([Convert]::ToBase64String($sha.ComputeHash([Text.Encoding]::ASCII.GetBytes($clave))) -ne '@CONTROL@') { Write-Host 'La cuenta dio mal. Cerrá esta ventana y probá de nuevo.'; exit 1 }
+Write-Host ""Clave: $clave""
+while ($true) {
+  $estado = ''
+  try {
+    & $exe -stop $bloque -password $clave | Out-Null
+    Start-Sleep -Milliseconds 500
+    $estado = & $exe -status $bloque | Out-String
+  } catch { Write-Host $_ }
+  if ($estado -match 'Disabled') { break }
+  Write-Host 'El candado sigue puesto. Cerrá la ventana de Cold Turkey y su ícono junto al reloj. También podés escribir la clave de arriba en Cold Turkey.'
+  $null = Read-Host 'Enter para probar de nuevo'
+}
+Write-Host 'Listo, el candado está abierto.'
+Write-Host 'Si Estudio está abierto, volvé a su página de ayuda y tocá ""Ya abrí el candado"".'
+Write-Host 'Si Estudio no abre, borrá sesion.json y sesion.bak.json de @DATOS@.'";
 
     public static string NuevaClave()
     {
@@ -985,7 +1058,7 @@ public class Ventana
             + "Si sigue sin abrir:\n\n"
             + "1. Apretá Windows + E. Se abre el Explorador de archivos.\n\n"
             + "2. Entrá a Este equipo, disco " + Disco.DirEmergencia.Substring(0, 2) + ", y desde ahí a esta carpeta:\n" + Disco.DirEmergencia.Substring(3).Replace("\\", "  ›  ") + "\n\n"
-            + "3. Abrí clave.txt y seguí los pasos. La clave está desordenada y hay que armarla a mano: son unos minutos.\n\n"
+            + "3. Doble clic en «Abrir candado». Tiene que hacer una cuenta larga, de varios minutos, y después abre el candado solo. No cierres esa ventana.\n\n"
             + "4. Volvé acá y tocá «Ya abrí el candado».";
         if (cfg.Vaciar && !s.Activa) Vacio.Quitar();   // por si una sesión anterior se cortó con la barra escondida
         AppDomain.CurrentDomain.UnhandledException += (o, e) => { try { if (s.Vaciar) Vacio.Quitar(); } catch (Exception) { } };
@@ -1333,7 +1406,8 @@ public class Ventana
             s.Inicio = DateTime.UtcNow; s.Transcurrido = 0; s.Esperando = false; s.Esperado = 0; s.Cierre = null; s.Vaciar = cfg.Vaciar;
             Intentar(() => Arranque.Ajustar(true));
             // La clave va a disco antes de cerrar el candado: así un corte no la pierde.
-            Disco.GuardarEmergencia(bloque, clave, exe);
+            double minutos = cfg.EmergenciaMin;
+            await Task.Run(() => Disco.GuardarEmergencia(bloque, clave, exe, minutos));
             s.Activa = true;
             Disco.Guardar(s);
             Disco.Guardar(s); // dos veces, para que sesion.bak.json también tenga esta clave

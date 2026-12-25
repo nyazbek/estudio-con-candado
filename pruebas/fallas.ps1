@@ -7,8 +7,11 @@ Start-App $h; Type-In TextoTarea 'Uno'; Click Principal
 Check 'si no se activa, avisa y no arranca' (Wait-That {(Text Error) -like '*falla simulada*' -and (Text Titulo) -like '*terminar?'})
 Remove-Item "$d\falla.txt"; Click Principal
 Check 'segundo intento arranca' (Wait-That {(Text Titulo) -eq '0 de 1 tarea'})
-$lin=[IO.File]::ReadAllLines("$h\emergencia\clave.txt") | ?{$_ -match '^(\d+) = (.)$'} | %{[pscustomobject]@{n=[int]$_.Split(' ')[0];c=$_[-1]}} | sort n
-Check 'la clave de emergencia rearmada es la del candado' ((-join $lin.c) -ceq [IO.File]::ReadAllText("$d\on.txt"))
+$clave=[IO.File]::ReadAllText("$d\on.txt"); $g=[IO.File]::ReadAllText("$h\emergencia\abrir.ps1")
+Check 'la clave de emergencia no queda a la vista' (-not $g.Contains($clave) -and -not (Test-Path "$h\emergencia\clave.txt"))
+$q=[Diagnostics.Stopwatch]::StartNew(); $sal='' | cmd /c "$h\emergencia\Abrir candado.cmd" | Out-String; $seg=$q.Elapsed.TotalSeconds
+Check "la emergencia abre el candado sin Estudio, y tarda ($([math]::Round($seg,1)) s de 6 pedidos)" ($sal.Contains($clave) -and -not (Test-Path "$d\on.txt") -and $seg -ge 5.5)
+[IO.File]::WriteAllText("$d\on.txt",$clave)
 $nota=(Get-ChildItem "$h\vault\Estudio\Ses*").FullName; [IO.File]::AppendAllText($nota,"`nmi comentario`n")
 $j=[IO.File]::ReadAllText("$h\config.json") -replace '"EsperaMin":\s*60','"EsperaMin": 0'; [IO.File]::WriteAllText("$h\config.json",$j)
 $p.Kill();$p.WaitForExit(); [IO.File]::WriteAllText("$h\sesion.json",'{roto')

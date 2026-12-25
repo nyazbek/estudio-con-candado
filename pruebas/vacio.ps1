@@ -58,7 +58,7 @@ $nueva | %{ $null=[V]::PostMessage($_,0x10,[IntPtr]::Zero,[IntPtr]::Zero) }
 $p.Kill(); $p.WaitForExit(); $null=[V]::ShowWindowAsync($tray,8); $null=Wait-That {Barra}
 Start-App $h; Check 'al reabrirlo se vuelve a vaciar' (Wait-That {-not (Barra)})
 $null=Wait-That {(Text Detalle) -like 'Período*'}; Click VerAyuda; Start-Sleep -Milliseconds 400; Shot 'ayuda'
-Check 'la ayuda dice a donde ir' ((Text TextoAyuda) -like '*emergencia*clave.txt*')
+Check 'la ayuda dice a donde ir' ((Text TextoAyuda) -like '*emergencia*Abrir candado*')
 Click YaAbierto; Check 'con el candado puesto no libera' (Wait-That {(Text AvisoAyuda) -eq 'El candado sigue puesto.'})
 Remove-Item "$d\on.txt"; Click YaAbierto
 Check 'con el candado abierto a mano termina la sesion' (Wait-That {(Text Titulo) -eq 'Sesión interrumpida'})

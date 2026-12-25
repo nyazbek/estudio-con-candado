@@ -92,7 +92,17 @@ Escribí el archivo de la sesión aparte y reemplazá el anterior de una vez, co
 
 ### Salida de emergencia
 
-Cada sesión deja la clave en un archivo de texto fuera de la carpeta de la app, con los caracteres desordenados e instrucciones para rearmarla y abrir el candado a mano. Tiene que alcanzar aunque la app no abra. Un enlace discreto, "¿Algo falló?", explica dónde está, sin un botón que lleve ahí.
+Cada sesión deja, fuera de la carpeta de la app, un guion que abre el candado **sin usar la app**. Para que no sirva de atajo, tarda unos 10 minutos: la clave está cifrada con el resultado de una cuenta que solo se puede hacer paso por paso. Un enlace discreto, "¿Algo falló?", explica dónde está, sin un botón que lleve ahí.
+
+La cuenta es el acertijo de tiempo de Rivest, Shamir y Wagner:
+
+1. Generar dos primos grandes, `p` y `q`, con `N = p·q` de 2048 bits. Nunca guardarlos.
+2. Medir cuántas veces por segundo la máquina eleva al cuadrado módulo `N`, **con el mismo lenguaje que va a usar el guion**, y elegir `T` para llegar a los minutos buscados. Usá la mediana de varias mediciones: con la mejor, en Windows tardaba bastante más de lo pedido.
+3. La app calcula `x = 3^(2^T mod φ(N)) mod N` al instante, porque conoce `φ(N) = (p-1)(q-1)`.
+4. Guardar `N`, `T`, la clave combinada por XOR con `SHA-256(x)` y un hash de la clave para comprobar el resultado.
+5. El guion no conoce `φ(N)`, así que eleva 3 al cuadrado `T` veces. Después muestra la clave, abre el candado y comprueba el estado. Si no se abrió, explica qué hacer y permite reintentar.
+
+El guion tiene que mostrar el avance y usar solo lo que ya esté instalado en esa Mac. En `Estudio.cs`, mirá `GuardarEmergencia` y `Guion`.
 
 ### Qué bloquear
 
