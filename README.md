@@ -8,6 +8,8 @@ Sesiones de estudio con candado, para Windows. Definís qué vas a terminar, qu�
 
 El bloqueo de la web lo hace [Cold Turkey Blocker](https://getcoldturkey.com). Estudio le pone una clave que no te muestra y la usa para abrir cuando corresponde.
 
+**¿Tenés Mac?** Esta app no corre ahí. [MAC.md](MAC.md) es una guía para que tu agente construya una versión propia.
+
 ## Requisitos
 
 - Windows 10 u 11 de 64 bits. No hace falta instalar .NET ni Visual Studio: se compila con lo que trae Windows.
