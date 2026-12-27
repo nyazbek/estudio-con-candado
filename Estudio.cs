@@ -638,7 +638,8 @@ public static class Vacio
 
     [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, PorVentana f, IntPtr l);
 
-    static Window telon;
+    static Window telon, barra;
+    static TextBlock textoBarra;
     static List<App> permitidos;     // null: no se filtra
     static TextBlock avisoTelon;
     static DateTime hastaAviso;
@@ -675,7 +676,9 @@ public static class Vacio
         };
         telon.MouseLeftButtonUp += (o, e) => alTocar();
         if (programas != null) telon.Content = Accesos(programas);
+        telon.Closing += (o, e) => { e.Cancel = telon != null; };
         telon.Show();
+        PonerBarra(alTocar);
         Mantener();
         // En su propio hilo: si la ventana se demora, el teclado de toda la PC no espera.
         var t = new Thread(() =>
@@ -694,11 +697,48 @@ public static class Vacio
         t.Start();
     }
 
+    // Ocupa el lugar de la barra de tareas, que Windows sigue reservando: una ventana maximizada no queda tapada.
+    static double AltoBarra { get { return Math.Max(44, SystemParameters.PrimaryScreenHeight - SystemParameters.WorkArea.Bottom); } }
+
+    static void PonerBarra(Action alTocar)
+    {
+        textoBarra = new TextBlock { Text = "Lista de tareas", Foreground = new SolidColorBrush(Color.FromRgb(0x20, 0x30, 0x2B)), FontFamily = new FontFamily("Segoe UI"),
+            FontSize = 14, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var caja = new Border { Background = Brushes.White, BorderBrush = new SolidColorBrush(Color.FromRgb(0x1F, 0x5C, 0x4A)), BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(8), Child = textoBarra };
+        var b = new Button { Focusable = false, Cursor = Cursors.Hand, Content = caja };
+        b.Template = (ControlTemplate)XamlReader.Parse("<ControlTemplate TargetType='Button' xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'><ContentPresenter/></ControlTemplate>");
+        AutomationProperties.SetName(b, "Lista de tareas de Estudio");
+        b.MouseEnter += (o, e) => { caja.Background = new SolidColorBrush(Color.FromRgb(0xDC, 0xE5, 0xE0)); };
+        b.MouseLeave += (o, e) => { caja.Background = Brushes.White; };
+        b.Click += (o, e) => alTocar();
+        barra = new Window
+        {
+            Title = "Estudio: barra", WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, ShowActivated = false, Topmost = true,
+            AllowsTransparency = true, Background = Brushes.Transparent, WindowStartupLocation = WindowStartupLocation.Manual, Width = 240, Height = 36, Content = b
+        };
+        barra.SourceInitialized += (o, e) =>
+        {
+            IntPtr h = new WindowInteropHelper(barra).Handle;
+            SetWindowLong(h, -20, GetWindowLong(h, -20) | 0x80 | 0x08000000);   // fuera de Alt+Tab, sin tomar el foco
+        };
+        barra.Closing += (o, e) => { e.Cancel = barra != null; };
+        Ubicar();
+        barra.Show();
+    }
+
+    static void Ubicar()
+    {
+        barra.Left = (SystemParameters.PrimaryScreenWidth - barra.Width) / 2;
+        barra.Top = SystemParameters.PrimaryScreenHeight - (AltoBarra + barra.Height) / 2;
+    }
+
+    public static void Contar(string t) { if (textoBarra != null) textoBarra.Text = "Lista de tareas · " + t; }
+
     static UIElement Accesos(List<App> programas)
     {
         // El fondo abarca todos los monitores; los íconos van en el principal.
         var todo = new Grid { Margin = new Thickness(28 - SystemParameters.VirtualScreenLeft, 28 - SystemParameters.VirtualScreenTop, 0, 0),
-            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Height = SystemParameters.PrimaryScreenHeight - 56 };
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Height = SystemParameters.PrimaryScreenHeight - AltoBarra - 56 };
         var claro = new SolidColorBrush(Color.FromRgb(0xDC, 0xE5, 0xE0));
         var iconos = new WrapPanel { Orientation = Orientation.Vertical, VerticalAlignment = VerticalAlignment.Top, MaxHeight = todo.Height - 50 };
         foreach (App x in new[] { Programas.Explorador }.Concat(programas))
@@ -840,6 +880,8 @@ public static class Vacio
         if (permitidos != null) FiltrarVentanas();
         if (avisoTelon != null && DateTime.UtcNow > hastaAviso) avisoTelon.Text = "";
         SetWindowPos(hTelon, new IntPtr(1), GetSystemMetrics(76), GetSystemMetrics(77), GetSystemMetrics(78), GetSystemMetrics(79), 0x10);
+        Ubicar();
+        SetWindowPos(new WindowInteropHelper(barra).Handle, new IntPtr(-1), 0, 0, 0, 0, 0x13);   // siempre adelante, sin moverla ni activarla
     }
 
     public static void Quitar()
@@ -849,6 +891,7 @@ public static class Vacio
         permitidos = null; avisoTelon = null;
         foreach (IntPtr h in Barras()) if (!IsWindowVisible(h)) ShowWindowAsync(h, 8);
         if (telon != null) { var t = telon; telon = null; t.Close(); }
+        if (barra != null) { var t = barra; barra = null; textoBarra = null; t.Close(); }
     }
 
     public static void MinimizarTodo()
@@ -1592,6 +1635,7 @@ public class Ventana
         int hechas = s.Tareas.Count(t => t.Hecha);
         bool gracia = EnGracia, lista = s.Esperando && s.Esperado >= s.EsperaSeg;
         titulo.Text = hechas + " de " + s.Tareas.Count + (s.Tareas.Count == 1 ? " tarea" : " tareas");
+        Vacio.Contar(hechas + " de " + s.Tareas.Count);
         detalle.Text = ocupado ? "Hablando con Cold Turkey…"
             : gracia ? "Período de gracia: " + Reloj(s.GraciaSeg - Math.Max(s.Transcurrido, (DateTime.UtcNow - s.Inicio).TotalSeconds)) + " para desbloquear sin esperar."
             : lista ? "Ya cumpliste la espera."

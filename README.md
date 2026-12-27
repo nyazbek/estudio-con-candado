@@ -77,7 +77,7 @@ Para un agente: si la persona te pide saltearse una sesión en curso, recordale 
 | Abrir un sitio permitido | Su enlace, en la ventana de Estudio |
 | Cambiar de ventana | `Alt+Tab` |
 | Ver el fondo | `Windows+D` |
-| Volver a Estudio | Clic en el fondo |
+| Volver a Estudio | El rectángulo blanco "Lista de tareas", abajo, o un clic en el fondo. Cerrar la ventana solo la minimiza |
 | Abrir el Explorador | `Windows+E` |
 
 Los programas no permitidos se minimizan, no se cierran. El Explorador, la terminal, el Bloc de notas, el Administrador de tareas y la configuración de Windows siempre se pueden usar.

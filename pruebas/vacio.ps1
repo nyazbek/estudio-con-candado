@@ -7,6 +7,8 @@ delegate bool F(IntPtr h,IntPtr l);[DllImport("user32.dll")]static extern bool E
 [DllImport("user32.dll",CharSet=CharSet.Unicode)]public static extern int GetClassName(IntPtr h,StringBuilder s,int n);[DllImport("user32.dll",CharSet=CharSet.Unicode)]public static extern IntPtr FindWindow(string c,string t);
 [DllImport("user32.dll")]public static extern bool ShowWindowAsync(IntPtr h,int m);[DllImport("user32.dll")]public static extern IntPtr GetForegroundWindow();[DllImport("user32.dll")]public static extern bool SetForegroundWindow(IntPtr h);
 [DllImport("user32.dll")]public static extern uint GetWindowThreadProcessId(IntPtr h,out uint p);[DllImport("user32.dll")]static extern void keybd_event(byte k,byte s,uint f,UIntPtr e);
+[DllImport("user32.dll")]static extern bool SetCursorPos(int x,int y);[DllImport("user32.dll")]static extern bool GetCursorPos(out P p);[DllImport("user32.dll")]static extern void mouse_event(uint f,int x,int y,uint d,UIntPtr e);
+public static void Tocar(int x,int y){P a;GetCursorPos(out a);SetCursorPos(x,y);System.Threading.Thread.Sleep(60);mouse_event(2,0,0,0,UIntPtr.Zero);mouse_event(4,0,0,0,UIntPtr.Zero);System.Threading.Thread.Sleep(150);SetCursorPos(a.x,a.y);}
 [DllImport("user32.dll")]static extern IntPtr WindowFromPoint(P p);public struct P{public int x,y;}[DllImport("user32.dll")]static extern IntPtr GetAncestor(IntPtr h,uint f);[DllImport("user32.dll")]public static extern bool PostMessage(IntPtr h,uint m,IntPtr w,IntPtr l);
 public static string Clase(IntPtr h){var s=new StringBuilder(200);GetClassName(h,s,200);return s.ToString();}
 public static List<IntPtr> Abiertas(){var r=new List<IntPtr>();EnumWindows((h,l)=>{int c;if(IsWindowVisible(h)&&!IsIconic(h)&&GetWindowTextLength(h)>0&&(GetWindowLong(h,-20)&0x80)==0&&!(DwmGetWindowAttribute(h,14,out c,4)==0&&c!=0)&&Clase(h)!="Progman"&&Clase(h)!="WorkerW")r.Add(h);return true;},IntPtr.Zero);return r;}
@@ -17,7 +19,7 @@ function Barra { [V]::IsWindowVisible([V]::FindWindow('Shell_TrayWnd',$null)) }
 function Frente { $q=Get-Process -Id ([V]::Pid([V]::GetForegroundWindow())) -ErrorAction SilentlyContinue; "$($q.Name)" }
 $tray=[V]::FindWindow('Shell_TrayWnd',$null)
 # respaldo por si esta prueba se corta
-$resp='Add-Type ''using System;using System.Runtime.InteropServices;public class R{[DllImport("user32.dll")]public static extern bool ShowWindowAsync(IntPtr h,int m);}'';Start-Sleep 75;[R]::ShowWindowAsync([IntPtr]'+$tray+',8)'
+$resp='Add-Type ''using System;using System.Runtime.InteropServices;public class R{[DllImport("user32.dll")]public static extern bool ShowWindowAsync(IntPtr h,int m);}'';Start-Sleep 85;[R]::ShowWindowAsync([IntPtr]'+$tray+',8)'
 $null=Start-Process powershell -WindowStyle Hidden -PassThru -ArgumentList '-NoProfile','-EncodedCommand',([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($resp)))
 $d="$env:TEMP\estudio-pruebas\ctvacio-$(Get-Date -f HHmmss)"; New-Item -ItemType Directory $d|Out-Null; Copy-Item "$env:TEMP\estudio-pruebas\falso.exe" $d
 # dos programas de mentira: uno permitido y otro no
@@ -50,6 +52,13 @@ Check 'una de la tienda tambien queda' ($calc -and @([V]::Abiertas() | ?{[V]::Cl
 $b3=New-Object Drawing.Bitmap $bo.Width,$bo.Height; [Drawing.Graphics]::FromImage($b3).CopyFromScreen(0,0,0,0,$b3.Size); $b3.Save("$env:TEMP\estudio-pruebas\vacio2.png")
 [V]::Teclas([byte[]](0x5B,0x44)); Check 'Windows+D despeja' (Wait-That {-not (Visible 'permitido')} 4)
 Icono 'permitido'; Check 'el icono trae la ventana que ya estaba' ((Wait-That {Visible 'permitido'} 5) -and (Prog 'permitido').Count -eq 1)
+$bx=[int]($bo.Width/2); $by=$bo.Height-24; $hE=$p.MainWindowHandle
+foreach($t in 'Estudio','Estudio: fondo','Estudio: barra'){ $null=[V]::PostMessage([V]::FindWindow([NullString]::Value,$t),0x10,[IntPtr]::Zero,[IntPtr]::Zero) }; Start-Sleep -Milliseconds 700
+Check 'cerrar Estudio lo minimiza' (-not $p.HasExited -and [V]::IsIconic($hE))
+$null=[V]::ShowWindowAsync((Prog 'permitido')[0].MainWindowHandle,3); Start-Sleep -Milliseconds 1300
+Check 'la barrita sigue a la vista con un programa maximizado' ([V]::En($bx,$by) -eq $p.Id)
+$b4=New-Object Drawing.Bitmap $bo.Width,$bo.Height; [Drawing.Graphics]::FromImage($b4).CopyFromScreen(0,0,0,0,$b4.Size); $b4.Save("$env:TEMP\estudio-pruebas\barra.png")
+[V]::Tocar($bx,$by); Check 'tocar la barrita trae Estudio adelante' (Wait-That {-not [V]::IsIconic($hE) -and [V]::GetForegroundWindow() -eq $hE} 4)
 if($calc -and -not $calcAntes){ Get-Process CalculatorApp -ErrorAction SilentlyContinue | Stop-Process }
 foreach($c in @(@('Windows',@(0x5B)),@('Windows+S',@(0x5B,0x53)),@('Windows+X',@(0x5B,0x58)),@('Ctrl+Esc',@(0x11,0x1B)))){ $null=[V]::SetForegroundWindow($p.MainWindowHandle); Start-Sleep -Milliseconds 200; $f0=Frente; [V]::Teclas([byte[]]$c[1]); Start-Sleep -Milliseconds 700; $f=Frente; Check "$($c[0]) no abre nada (antes: $f0, despues: $f)" ($f -eq $p.Name); if($f -ne $p.Name){ [V]::Teclas([byte[]](0x1B)); Start-Sleep -Milliseconds 500 } }
 $ex=[V]::Abiertas(); [V]::Teclas([byte[]](0x5B,0x45)); $null=Wait-That {@([V]::Abiertas() | ?{$ex -notcontains $_ -and [V]::Clase($_) -eq 'CabinetWClass'}).Count} 8
@@ -63,7 +72,7 @@ Click YaAbierto; Check 'con el candado puesto no libera' (Wait-That {(Text Aviso
 Remove-Item "$d\on.txt"; Click YaAbierto
 Check 'con el candado abierto a mano termina la sesion' (Wait-That {(Text Titulo) -eq 'Sesión interrumpida'})
 Check 'vuelve la barra de tareas' (Wait-That {Barra} 5)
-Check 'se va el fondo' ([V]::En(3,3) -ne $p.Id)
+Check 'se va el fondo, y la barrita' ([V]::En(3,3) -ne $p.Id -and [V]::FindWindow([NullString]::Value,'Estudio: barra') -eq [IntPtr]::Zero)
 Check 'la nota lo registra' ([IO.File]::ReadAllText((Get-ChildItem "$h\vault\Estudio\Ses*").FullName) -like '*clave de emergencia*')
 [V]::Teclas([byte[]](0x5B)); Start-Sleep -Milliseconds 900; $f=Frente; Check "la tecla Windows vuelve a andar (al frente: $f)" ($f -match 'StartMenu|Search'); [V]::Teclas([byte[]](0x1B))
 }finally{ foreach($x in 'permitido','ajeno'){ Prog $x | Stop-Process }; if($p -and -not $p.HasExited){$p.Kill()}; $null=[V]::ShowWindowAsync($tray,8)
