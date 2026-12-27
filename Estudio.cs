@@ -537,29 +537,24 @@ public static class Programas
         return fin.Task;
     }
 
-    // El .exe del navegador predeterminado, o el paquete si es de la tienda.
+    [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
+    static extern int AssocQueryString(uint opciones, int dato, string protocolo, string extra, StringBuilder salida, ref uint largo);
+
+    static string Asociado(int dato)
+    {
+        uint n = 1024;
+        var b = new StringBuilder((int)n);
+        return AssocQueryString(0x1000, dato, "https", null, b, ref n) == 0 ? b.ToString() : "";   // 0x1000: es un protocolo
+    }
+
+    // El navegador predeterminado. Se le pregunta a Windows: la clave UserChoice del registro puede quedar vieja en Windows 11.
     public static App Navegador(List<App> todos)
     {
-        try
-        {
-            using (var u = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice"))
-            {
-                string id = u.GetValue("ProgId") as string;
-                using (var a = Registry.ClassesRoot.OpenSubKey(id + @"\Application"))
-                {
-                    string paquete = a == null ? null : a.GetValue("AppUserModelID") as string;
-                    var t = todos.FirstOrDefault(x => x.Id == paquete);
-                    if (t != null) return t;
-                }
-                using (var c = Registry.ClassesRoot.OpenSubKey(id + @"\shell\open\command"))
-                {
-                    var m = Regex.Match(c.GetValue(null) as string ?? "", "^\"?(.+?\\.exe)", RegexOptions.IgnoreCase);
-                    string n = Path.GetFileNameWithoutExtension(m.Groups[1].Value);
-                    return todos.FirstOrDefault(x => n.Equals(x.Proceso, StringComparison.OrdinalIgnoreCase)) ?? DesdeRuta(m.Groups[1].Value);
-                }
-            }
-        }
-        catch (Exception) { return null; }
+        string id = Asociado(21), exe = Asociado(2);   // identificador de la aplicación, y su .exe
+        string n = Path.GetFileNameWithoutExtension(exe);
+        return todos.FirstOrDefault(x => id != "" && x.Id == id)
+            ?? todos.FirstOrDefault(x => n != "" && n.Equals(x.Proceso, StringComparison.OrdinalIgnoreCase))
+            ?? (exe == "" ? null : DesdeRuta(exe));
     }
 
     public static App DesdeRuta(string t)
