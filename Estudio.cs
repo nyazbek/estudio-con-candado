@@ -380,12 +380,15 @@ public static class Arranque
     static readonly string clave = prueba ? @"Software\Estudio-pruebas" : @"Software\Microsoft\Windows\CurrentVersion\Run";
     static readonly string nombre = prueba ? Path.GetFileName(Disco.Dir) : "Estudio";
 
-    public static void Ajustar(bool activo)
+    public static void Ajustar(bool activo) { Poner(nombre, "", activo); }
+    public static void AjustarWidget(bool activo) { Poner(nombre + " widget", " --widget", activo); }
+
+    static void Poner(string n, string opcion, bool activo)
     {
         using (var k = Registry.CurrentUser.CreateSubKey(clave))
         {
-            if (activo) k.SetValue(nombre, "\"" + System.Reflection.Assembly.GetExecutingAssembly().Location + "\"");
-            else k.DeleteValue(nombre, false);
+            if (activo) k.SetValue(n, "\"" + System.Reflection.Assembly.GetExecutingAssembly().Location + "\"" + opcion);
+            else k.DeleteValue(n, false);
         }
     }
 }
@@ -434,6 +437,12 @@ public static class Notas
         Disco.Escribir(s.Nota, texto, null);
     }
 
+    public static void Abrir(Config c, string ruta)
+    {
+        if (Directory.Exists(Path.Combine(c.Vault, ".obsidian"))) Process.Start("obsidian://open?path=" + Uri.EscapeDataString(ruta));
+        else Process.Start("notepad.exe", "\"" + ruta + "\"");
+    }
+
     public static string RutaInbox(Config c) { return Path.Combine(Carpeta(c), "Inbox.md"); }
 
     public static void AgregarInbox(Config c, string idea, string nota)
@@ -443,6 +452,98 @@ public static class Notas
         string linea = "- [ ] " + idea + " · " + DateTime.Now.ToString("yyyy-MM-dd")
             + (nota == null ? "" : " · [[" + Path.GetFileNameWithoutExtension(nota) + "]]") + "\n";
         File.AppendAllText(ruta, (previo == "" || previo.EndsWith("\n") ? "" : "\n") + linea, new UTF8Encoding(false));
+    }
+}
+
+// La lista de tareas: un archivo común de Obsidian. Se toca solo el renglón que cambia; el resto queda como esté.
+public static class Lista
+{
+    static readonly Regex renglon = new Regex(@"^(\s*[-*+] \[)([ xX])(\] +)(.*\S)\s*$");
+    static readonly Regex sello = new Regex(@"\s*✅\s*(\d{4}-\d{2}-\d{2})");   // la marca del plugin Tasks
+
+    public class Item { public string Texto; public bool Hecha; public string Fecha; }
+
+    public static string Ruta(Config c) { return Path.Combine(Notas.Carpeta(c), "Tareas.md"); }
+
+    static Item Entender(string linea)
+    {
+        var m = renglon.Match(linea);
+        if (!m.Success) return null;
+        var f = sello.Match(m.Groups[4].Value);
+        string t = sello.Replace(m.Groups[4].Value, "").Trim();
+        return t == "" ? null : new Item { Texto = t, Hecha = m.Groups[2].Value != " ", Fecha = f.Success ? f.Groups[1].Value : null };
+    }
+
+    public static List<Item> Leer(Config c)
+    {
+        string r = Ruta(c);
+        return File.Exists(r) ? File.ReadAllLines(r).Select(Entender).Where(i => i != null).ToList() : new List<Item>();
+    }
+
+    static void Cambiar(Config c, Func<List<string>, bool> cambio)
+    {
+        // El widget y Estudio son dos procesos, y Dropbox u Obsidian pueden tener el archivo tomado un instante.
+        using (var m = new Mutex(false, Programa.Nombre("lista")))
+        {
+            bool mio;
+            try { mio = m.WaitOne(2000); } catch (AbandonedMutexException) { mio = true; }
+            if (!mio) throw new IOException("La lista de tareas está ocupada. Probá de nuevo.");
+            try
+            {
+                for (int i = 1; ; i++)
+                {
+                    try
+                    {
+                        string r = Ruta(c), viejo = File.Exists(r) ? File.ReadAllText(r) : "";
+                        var l = viejo.Split('\n').ToList();
+                        if (cambio(l)) Disco.Escribir(r, string.Join("\n", l), null);
+                        return;
+                    }
+                    catch (IOException) { if (i == 4) throw; }
+                    Thread.Sleep(100);
+                }
+            }
+            finally { m.ReleaseMutex(); }
+        }
+    }
+
+    static int Buscar(List<string> l, string texto, bool hecha)
+    {
+        return l.FindIndex(x => { var i = Entender(x); return i != null && i.Texto == texto && i.Hecha == hecha; });
+    }
+
+    // Si la tarea no está en la lista, no hace nada.
+    public static void Marcar(Config c, string texto, bool hecha)
+    {
+        Cambiar(c, l =>
+        {
+            int n = Buscar(l, texto, !hecha);
+            if (n < 0) return false;
+            string fin = l[n].EndsWith("\r") ? "\r" : "";
+            var m = renglon.Match(l[n]);
+            l[n] = m.Groups[1].Value + (hecha ? "x" : " ") + m.Groups[3].Value + sello.Replace(m.Groups[4].Value, "")
+                + (hecha ? " ✅ " + DateTime.Now.ToString("yyyy-MM-dd") : "") + fin;
+            return true;
+        });
+    }
+
+    public static void Agregar(Config c, string texto)
+    {
+        Cambiar(c, l =>
+        {
+            if (Buscar(l, texto, false) >= 0) return false;
+            string fin = l.Count > 1 && l[0].EndsWith("\r") ? "\r" : "";
+            int n = l.FindLastIndex(x => Entender(x) != null);
+            if (n < 0) { n = l.Count - 1; if (l[n].Trim() != "") { l[n] += fin; l.Add(""); n++; } l.Insert(n, "- [ ] " + texto + fin); return true; }
+            if (n == l.Count - 1) { l[n] += fin; l.Add(""); }
+            l.Insert(n + 1, "- [ ] " + texto + fin);
+            return true;
+        });
+    }
+
+    public static void Quitar(Config c, string texto, bool hecha)
+    {
+        Cambiar(c, l => { int n = Buscar(l, texto, hecha); if (n < 0) return false; l.RemoveAt(n); return true; });
     }
 }
 
@@ -902,7 +1003,7 @@ public static class Vacio
 
 public class Ventana
 {
-    const string Xaml = @"
+    public const string Xaml = @"
 <Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
   Title='Estudio' Width='460' Height='800' MinWidth='380' MinHeight='620' WindowStartupLocation='CenterScreen'
   Background='#F5F6F3' Foreground='#20302B' FontFamily='Segoe UI' FontSize='14' UseLayoutRounding='True'>
@@ -1016,6 +1117,7 @@ public class Ventana
       <Button x:Name='Principal' Background='#1F5C4A' Foreground='White' BorderBrush='#1F5C4A' Padding='14,11' FontWeight='SemiBold'/>
       <Button x:Name='Secundario' Margin='0,8,0,0'/>
       <Button x:Name='VerAyuda' Margin='0,6,0,-10' Padding='6,2' BorderThickness='0' FontSize='11' Foreground='#66776F' HorizontalAlignment='Center' Content='¿Algo falló?'/>
+      <Button x:Name='PonerWidget' Margin='0,6,0,-10' Padding='6,2' BorderThickness='0' FontSize='11' Foreground='#66776F' HorizontalAlignment='Center' Content='Poner la lista de tareas en el escritorio'/>
     </StackPanel>
   </Grid>
   <DockPanel x:Name='Ayuda' Background='#F5F6F3' Visibility='Collapsed'>
@@ -1086,6 +1188,11 @@ public class Ventana
         textoIdea.KeyDown += (o, e) => { if (e.Key == Key.Enter) AgregarIdea(); };
         principal.Click += (o, e) => { if (s.Activa) Cerrar("completada"); else Empezar(); };
         secundario.Click += (o, e) => Salida();
+        B<Button>("PonerWidget").Click += (o, e) => { aviso = ""; Intentar(() =>
+        {
+            Arranque.AjustarWidget(true);
+            Process.Start(System.Reflection.Assembly.GetExecutingAssembly().Location, "--widget");
+        }); Dibujar(); };
         B<Button>("VerAyuda").Click += (o, e) => { B<TextBlock>("AvisoAyuda").Text = ""; Ayuda(true); };
         B<Button>("CerrarAyuda").Click += (o, e) => Ayuda(false);
         B<Button>("YaAbierto").Click += (o, e) => YaAbierto();
@@ -1152,6 +1259,25 @@ public class Ventana
     {
         W.WindowState = WindowState.Normal;
         W.Activate();
+    }
+
+    // Al abrir Estudio desde el widget: suma lo pendiente de la lista. Con una sesión en curso solo la muestra.
+    public void CargarTareas()
+    {
+        if (s.Activa || ocupado) return;
+        aviso = "";
+        Intentar(() =>
+        {
+            foreach (var i in Lista.Leer(cfg)) if (!i.Hecha && s.Tareas.All(t => t.Texto != i.Texto)) s.Tareas.Add(new Tarea { Texto = i.Texto });
+        });
+        DibujarLista(); Dibujar();
+    }
+
+    // Se intentó abrir Estudio de nuevo.
+    public void Reabrir(bool tareas)
+    {
+        Traer();
+        if (tareas) CargarTareas();
     }
 
     void Vaciar(bool minimizar)
@@ -1415,8 +1541,7 @@ public class Ventana
         {
             string r = Notas.RutaInbox(cfg);
             if (!File.Exists(r)) File.WriteAllText(r, "");
-            if (Directory.Exists(Path.Combine(cfg.Vault, ".obsidian"))) Process.Start("obsidian://open?path=" + Uri.EscapeDataString(r));
-            else Process.Start("notepad.exe", "\"" + r + "\"");
+            Notas.Abrir(cfg, r);
         });
         Dibujar();
     }
@@ -1559,7 +1684,7 @@ public class Ventana
                 Action pintar = () => { txt.TextDecorations = tarea.Hecha ? TextDecorations.Strikethrough : null; txt.Opacity = tarea.Hecha ? 0.55 : 1; };
                 var cb = new CheckBox { Content = txt, IsChecked = t.Hecha };
                 AutomationProperties.SetName(cb, t.Texto);
-                RoutedEventHandler marcar = (o, e) => { tarea.Hecha = cb.IsChecked == true; pintar(); Persistir(); Dibujar(); };
+                RoutedEventHandler marcar = (o, e) => { tarea.Hecha = cb.IsChecked == true; pintar(); Persistir(); Intentar(() => Lista.Marcar(cfg, tarea.Texto, tarea.Hecha)); Dibujar(); };
                 cb.Checked += marcar; cb.Unchecked += marcar;
                 pintar();
                 fila.Children.Add(cb);
@@ -1619,6 +1744,7 @@ public class Ventana
         avance.Visibility = s.Activa ? Visibility.Visible : Visibility.Collapsed;
         avance.Maximum = Math.Max(1, s.Tareas.Count);
         avance.Value = s.Tareas.Count(t => t.Hecha);
+        B<Button>("PonerWidget").Visibility = s.Activa || Programa.HayWidget() ? Visibility.Collapsed : Visibility.Visible;
         error.Text = aviso != "" ? aviso : errorNota;
         error.Visibility = error.Text == "" ? Visibility.Collapsed : Visibility.Visible;
         if (!s.Activa)
@@ -1652,25 +1778,236 @@ public class Ventana
     }
 }
 
+// La lista de tareas pegada al escritorio. Corre en su propio proceso: Estudio.exe --widget
+public class Widget
+{
+    const string Xaml = @"
+<Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
+  Title='Estudio: tareas' Width='320' SizeToContent='Height' WindowStyle='None' ResizeMode='NoResize' AllowsTransparency='True' Background='Transparent'
+  ShowInTaskbar='False' ShowActivated='False' WindowStartupLocation='Manual' Foreground='#20302B' FontFamily='Segoe UI' FontSize='14' UseLayoutRounding='True'>
+  <Border CornerRadius='14' Background='#F5F6F3' BorderBrush='#C9D6D0' BorderThickness='1' Padding='18,14,18,18'>
+    <StackPanel>
+      <DockPanel x:Name='Cabecera' Background='Transparent' Cursor='SizeAll' Margin='0,0,0,8'>
+        <Button x:Name='VerLista' DockPanel.Dock='Right' Padding='6,2' Margin='0,0,-6,0' BorderThickness='0' FontSize='12' Content='Abrir nota'/>
+        <TextBlock FontSize='18' FontWeight='SemiBold' Text='Tareas'/>
+      </DockPanel>
+      <ScrollViewer VerticalScrollBarVisibility='Auto' MaxHeight='360'><StackPanel x:Name='Lista'/></ScrollViewer>
+      <TextBlock x:Name='Vacia' Foreground='#53665F' TextWrapping='Wrap' Margin='0,0,0,8' Text='Nada pendiente.'/>
+      <TextBox x:Name='Nueva' Tag='Agregar tarea' Margin='0,4,0,0' AutomationProperties.Name='Agregar tarea'/>
+      <TextBlock x:Name='Error' Foreground='#A3341F' FontSize='12' TextWrapping='Wrap' Margin='0,8,0,0' Visibility='Collapsed'/>
+      <Button x:Name='Iniciar' Margin='0,12,0,0' Background='#1F5C4A' Foreground='White' BorderBrush='#1F5C4A' Padding='14,10' FontWeight='SemiBold' Content='Iniciar sesión de estudio'/>
+    </StackPanel>
+  </Border>
+</Window>";
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string clase, string titulo);
+    [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
+    [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int i, int v);
+
+    static readonly string exe = System.Reflection.Assembly.GetExecutingAssembly().Location;
+    static readonly string rutaLugar = Path.Combine(Disco.Dir, "widget.json");
+    readonly Config cfg;
+    readonly ResourceDictionary estilos;
+    Window w;
+    IntPtr hw;
+    string visto;
+
+    T B<T>(string n) where T : class { return (T)w.FindName(n); }
+
+    public Widget(Config c)
+    {
+        cfg = c;
+        estilos = ((Window)XamlReader.Parse(Ventana.Xaml)).Resources;
+        var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        t.Tick += (o, e) => Tick();
+        t.Start();
+        Tick();
+    }
+
+    void Tick()
+    {
+        // La ventana le pertenece al escritorio: si el Explorador se reinicia, se la lleva. También puede tardar en aparecer al prender la PC.
+        if (w != null && !IsWindow(hw)) w = null;
+        if (w == null)
+        {
+            IntPtr escritorio = FindWindow("Progman", null);
+            if (escritorio == IntPtr.Zero) return;
+            Crear(escritorio);
+        }
+        // Con la pantalla vacía de una sesión no se muestra.
+        bool ver = FindWindow(null, "Estudio: fondo") == IntPtr.Zero;
+        if (ver != w.IsVisible) { if (ver) w.Show(); else w.Hide(); }
+        if (ver) Dibujar();
+    }
+
+    void Crear(IntPtr escritorio)
+    {
+        visto = null;
+        w = (Window)XamlReader.Parse(Xaml);
+        w.Resources = estilos;
+        var ayuda = new WindowInteropHelper(w) { Owner = escritorio };   // así "Mostrar escritorio" no lo esconde
+        hw = ayuda.EnsureHandle();
+        SetWindowLong(hw, -20, GetWindowLong(hw, -20) | 0x80);   // fuera de Alt+Tab
+        HwndSource.FromHwnd(hw).AddHook((IntPtr h, int msg, IntPtr a, IntPtr l, ref bool listo) =>
+        {
+            // WM_WINDOWPOSCHANGING: siempre debajo de los programas, también al hacerle clic.
+            if (msg == 0x46 && (Marshal.ReadInt32(l, 2 * IntPtr.Size + 16) & 4) == 0) Marshal.WriteIntPtr(l, IntPtr.Size, new IntPtr(1));
+            return IntPtr.Zero;
+        });
+        Ubicar();
+        B<DockPanel>("Cabecera").MouseLeftButtonDown += (o, e) => { w.DragMove(); Intentar(GuardarLugar); };
+        B<Button>("VerLista").Click += (o, e) => Intentar(() =>
+        {
+            string r = Lista.Ruta(cfg);
+            if (!File.Exists(r)) File.WriteAllText(r, "");
+            Notas.Abrir(cfg, r);
+        });
+        B<Button>("Iniciar").Click += (o, e) => Intentar(() => { Agregar(); Process.Start(exe, "--tareas"); });
+        B<TextBox>("Nueva").KeyDown += (o, e) => { if (e.Key == Key.Enter) Intentar(Agregar); };
+        var quitar = new MenuItem { Header = "Quitar el widget del escritorio" };
+        quitar.Click += (o, e) => { try { Arranque.AjustarWidget(false); } catch (Exception) { } Application.Current.Shutdown(); };
+        w.ContextMenu = new ContextMenu();
+        w.ContextMenu.Items.Add(quitar);
+    }
+
+    void Ubicar()
+    {
+        w.Left = SystemParameters.WorkArea.Right - w.Width - 28;
+        w.Top = SystemParameters.WorkArea.Top + 28;
+        try
+        {
+            if (!File.Exists(rutaLugar)) return;
+            var p = new JavaScriptSerializer().Deserialize<Dictionary<string, double>>(File.ReadAllText(rutaLugar));
+            double x = p["Left"], y = p["Top"], x0 = SystemParameters.VirtualScreenLeft, y0 = SystemParameters.VirtualScreenTop;
+            // Si quedó en un monitor que ya no está, vuelve a su esquina.
+            if (x > x0 - 200 && x < x0 + SystemParameters.VirtualScreenWidth - 100 && y >= y0 && y < y0 + SystemParameters.VirtualScreenHeight - 100) { w.Left = x; w.Top = y; }
+        }
+        catch (Exception) { }
+    }
+
+    void GuardarLugar()
+    {
+        Disco.Escribir(rutaLugar, new JavaScriptSerializer().Serialize(new Dictionary<string, double> { { "Left", w.Left }, { "Top", w.Top } }), null);
+    }
+
+    void Error(string t)
+    {
+        var e = B<TextBlock>("Error");
+        e.Text = t;
+        e.Visibility = t == "" ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    void Intentar(Action a)
+    {
+        string problema = "";
+        try { a(); } catch (Exception ex) { problema = ex.Message; }
+        visto = null;
+        Dibujar();
+        if (problema != "") Error(problema);
+    }
+
+    void Agregar()
+    {
+        var caja = B<TextBox>("Nueva");
+        string t = caja.Text.Trim();
+        if (t == "") return;
+        Lista.Agregar(cfg, t);
+        caja.Clear();
+    }
+
+    // Se relee solo si el archivo cambió, por ejemplo desde Obsidian o el celular.
+    void Dibujar()
+    {
+        string hoy = DateTime.Now.ToString("yyyy-MM-dd"), ahora;
+        List<Lista.Item> items;
+        try
+        {
+            var f = new FileInfo(Lista.Ruta(cfg));
+            ahora = hoy + (f.Exists ? f.LastWriteTimeUtc.Ticks + "/" + f.Length : "");
+            if (ahora == visto) return;
+            items = Lista.Leer(cfg);
+        }
+        catch (Exception ex) { visto = null; Error(ex.Message); return; }
+        visto = ahora;
+        Error("");
+        var p = B<StackPanel>("Lista");
+        p.Children.Clear();
+        // Las hechas se ven solo el día en que se marcaron.
+        foreach (var x in items.Where(i => !i.Hecha).Concat(items.Where(i => i.Hecha && i.Fecha == hoy)))
+        {
+            var i = x;
+            var txt = new TextBlock { Text = i.Texto, TextWrapping = TextWrapping.Wrap, Opacity = i.Hecha ? 0.55 : 1, TextDecorations = i.Hecha ? TextDecorations.Strikethrough : null };
+            var cb = new CheckBox { Content = txt, IsChecked = i.Hecha, Margin = new Thickness(0, 0, 4, 9) };
+            AutomationProperties.SetName(cb, i.Texto);
+            RoutedEventHandler marcar = (o, e) => { bool si = cb.IsChecked == true; Intentar(() => Lista.Marcar(cfg, i.Texto, si)); };
+            cb.Checked += marcar; cb.Unchecked += marcar;
+            var borrar = new MenuItem { Header = "Borrar esta tarea" };
+            borrar.Click += (o, e) => Intentar(() => Lista.Quitar(cfg, i.Texto, i.Hecha));
+            cb.ContextMenu = new ContextMenu();
+            cb.ContextMenu.Items.Add(borrar);
+            p.Children.Add(cb);
+        }
+        B<TextBlock>("Vacia").Visibility = p.Children.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+}
+
 public static class Programa
 {
-    [STAThread]
-    public static int Main()
+    [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
+
+    static readonly string id = Convert.ToBase64String(Encoding.UTF8.GetBytes(Disco.Dir.ToLowerInvariant())).Replace('/', '_');
+    public static string Nombre(string que) { return "Estudio-" + (que == "" ? "" : que + "-") + id; }   // uno por carpeta de datos
+
+    public static bool HayWidget()
     {
-        // Una sola instancia por carpeta de datos: dos pisarían la misma sesión.
-        bool primera;
-        string id = Convert.ToBase64String(Encoding.UTF8.GetBytes(Disco.Dir.ToLowerInvariant())).Replace('/', '_');
-        using (var m = new Mutex(true, "Estudio-" + id, out primera))
+        Mutex m;
+        if (!Mutex.TryOpenExisting(Nombre("widget"), out m)) return false;
+        m.Dispose();
+        return true;
+    }
+
+    [STAThread]
+    public static int Main(string[] args)
+    {
+        bool widget = args.Contains("--widget"), tareas = args.Contains("--tareas"), primera;
+        // Una sola instancia: dos pisarían la misma sesión.
+        using (var m = new Mutex(true, Nombre(widget ? "widget" : ""), out primera))
         {
-            if (!primera) { MessageBox.Show("Estudio ya está abierto. Buscalo con Alt+Tab.", "Estudio"); return 1; }
             try
             {
+                if (!primera) { if (!widget) Avisar(tareas); return 0; }
+                if (widget)
+                {
+                    var a = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                    var x = new Widget(Disco.LeerConfig());
+                    a.Run();
+                    GC.KeepAlive(x);
+                    return 0;
+                }
                 var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
                 var v = new Ventana(Disco.LeerConfig(), Disco.LeerSesion());
+                if (tareas) v.CargarTareas();
+                foreach (bool x in new[] { false, true })
+                {
+                    bool con = x;
+                    ThreadPool.RegisterWaitForSingleObject(new EventWaitHandle(false, EventResetMode.AutoReset, Nombre(con ? "tareas" : "traer")),
+                        (o, e) => app.Dispatcher.BeginInvoke(new Action(() => v.Reabrir(con))), null, -1, false);
+                }
                 app.Run(v.W);
                 return 0;
             }
             catch (Exception ex) { MessageBox.Show(ex.Message, "Estudio"); return 2; }
         }
+    }
+
+    // Ya hay un Estudio abierto: que venga adelante.
+    static void Avisar(bool tareas)
+    {
+        AllowSetForegroundWindow(-1);
+        EventWaitHandle e;
+        if (!EventWaitHandle.TryOpenExisting(Nombre(tareas ? "tareas" : "traer"), out e)) { MessageBox.Show("Estudio ya está abierto. Buscalo con Alt+Tab.", "Estudio"); return; }
+        e.Set();
+        e.Dispose();
     }
 }

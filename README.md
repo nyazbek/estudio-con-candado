@@ -84,6 +84,12 @@ Los programas no permitidos se minimizan, no se cierran. El Explorador, la termi
 
 Los sitios locales también se bloquean. Para permitir uno, escribilo con su puerto y sin el resto del enlace: `localhost:8888`.
 
+## Widget de tareas
+
+Al pie de la ventana de Estudio, "Poner la lista de tareas en el escritorio" deja un widget que vuelve solo cada vez que prendés la PC. Se mueve arrastrándolo del título. Para sacarlo, clic derecho y "Quitar el widget del escritorio".
+
+La lista es `Tareas.md`, en la carpeta de las notas: cada `- [ ]` es una tarea, y se puede editar también desde Obsidian. "Iniciar sesión de estudio" abre Estudio con las pendientes ya cargadas. Quitar una ahí la deja afuera de esa sesión, no de la lista; marcarla durante la sesión la tilda en la lista.
+
 ## Configuración
 
 En `%USERPROFILE%\.estudio\config.json`. Los cambios se toman al volver a abrir Estudio y no afectan una sesión en curso.
@@ -104,7 +110,7 @@ Cada combinación de sitios crea en Cold Turkey un bloque "Estudio: …", porque
 
 ## Desinstalar
 
-Sin una sesión en curso, borrá la carpeta del programa, `%USERPROFILE%\.estudio`, `%USERPROFILE%\Estudio emergencia` y los bloques "Estudio: …" de Cold Turkey.
+Quitá el widget, si lo pusiste. Sin una sesión en curso, borrá la carpeta del programa, `%USERPROFILE%\.estudio`, `%USERPROFILE%\Estudio emergencia` y los bloques "Estudio: …" de Cold Turkey.
 
 ## Desarrollo
 

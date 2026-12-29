@@ -8,7 +8,7 @@ function Start-Suite($t) {
 }
 # atajo va sola: necesita el foco del teclado y las otras abren ventanas
 Start-Suite atajo | Wait-Process -Timeout 60
-'ciclo','fallas','sitios' | ForEach-Object { Start-Suite $_ } | Wait-Process -Timeout 90
-$suites = 'atajo','ciclo','fallas','sitios'
+'ciclo','fallas','sitios','widget' | ForEach-Object { Start-Suite $_ } | Wait-Process -Timeout 90
+$suites = 'atajo','ciclo','fallas','sitios','widget'
 foreach ($t in $suites) { "== $t"; Get-Content "$tmp\$t.log","$tmp\$t.err" -Encoding UTF8 | Where-Object { $_ -match '^(OK|MAL|ok )|Exception' } }
 Remove-Item 'HKCU:\Software\Estudio-pruebas' -Recurse -ErrorAction SilentlyContinue
