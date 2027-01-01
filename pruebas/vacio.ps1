@@ -59,6 +59,11 @@ $null=[V]::ShowWindowAsync((Prog 'permitido')[0].MainWindowHandle,3); Start-Slee
 Check 'la barrita sigue a la vista con un programa maximizado' ([V]::En($bx,$by) -eq $p.Id)
 $b4=New-Object Drawing.Bitmap $bo.Width,$bo.Height; [Drawing.Graphics]::FromImage($b4).CopyFromScreen(0,0,0,0,$b4.Size); $b4.Save("$env:TEMP\estudio-pruebas\barra.png")
 [V]::Tocar($bx,$by); Check 'tocar la barrita trae Estudio adelante' (Wait-That {-not [V]::IsIconic($hE) -and [V]::GetForegroundWindow() -eq $hE} 4)
+$null=[V]::ShowWindowAsync((Prog 'permitido')[0].MainWindowHandle,9); $null=Wait-That {Visible 'permitido'} 4
+[V]::Tocar($bx-400,$by); Check 'tocar al costado de la barrita muestra el fondo' (Wait-That {[V]::IsIconic($hE) -and -not (Visible 'permitido')} 4)
+[V]::Tocar($bx,$by); Check 'y la barrita vuelve a traer Estudio' (Wait-That {-not [V]::IsIconic($hE) -and [V]::GetForegroundWindow() -eq $hE} 4)
+[V]::Tocar(($bo.Width-30),[int]($bo.Height/2)); Check 'tocar el resto del fondo tambien lo muestra' (Wait-That {[V]::IsIconic($hE)} 4)
+[V]::Tocar($bx,$by); $null=Wait-That {-not [V]::IsIconic($hE)} 4
 if($calc -and -not $calcAntes){ Get-Process CalculatorApp -ErrorAction SilentlyContinue | Stop-Process }
 foreach($c in @(@('Windows',@(0x5B)),@('Windows+S',@(0x5B,0x53)),@('Windows+X',@(0x5B,0x58)),@('Ctrl+Esc',@(0x11,0x1B)))){ $null=[V]::SetForegroundWindow($p.MainWindowHandle); Start-Sleep -Milliseconds 200; $f0=Frente; [V]::Teclas([byte[]]$c[1]); Start-Sleep -Milliseconds 700; $f=Frente; Check "$($c[0]) no abre nada (antes: $f0, despues: $f)" ($f -eq $p.Name); if($f -ne $p.Name){ [V]::Teclas([byte[]](0x1B)); Start-Sleep -Milliseconds 500 } }
 $ex=[V]::Abiertas(); [V]::Teclas([byte[]](0x5B,0x45)); $null=Wait-That {@([V]::Abiertas() | ?{$ex -notcontains $_ -and [V]::Clase($_) -eq 'CabinetWClass'}).Count} 8

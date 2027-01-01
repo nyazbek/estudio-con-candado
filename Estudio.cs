@@ -171,18 +171,23 @@ public static class Disco
 
     static readonly string RutaSitios = Path.Combine(Dir, "sitios.json");
 
-    // Los usados más recientemente, y al principio algunos de ejemplo.
+    // Los usados más recientemente. Los de ejemplo son solo para la primera vez: si no, no se podrían borrar.
     public static List<string> Sugerencias()
     {
-        var l = new List<string>();
-        try { if (File.Exists(RutaSitios)) l = new JavaScriptSerializer().Deserialize<List<string>>(File.ReadAllText(RutaSitios)) ?? l; }
+        List<string> l = null;
+        try { if (File.Exists(RutaSitios)) l = new JavaScriptSerializer().Deserialize<List<string>>(File.ReadAllText(RutaSitios)); }
         catch (Exception) { }
-        return l.Concat(new[] { "arxiv.org", "inspirehep.net", "overleaf.com" }).Distinct().Take(8).ToList();
+        return (l ?? new List<string> { "arxiv.org", "inspirehep.net", "overleaf.com" }).Distinct().Take(8).ToList();
+    }
+
+    public static void OlvidarSitio(string sitio)
+    {
+        Escribir(RutaSitios, new JavaScriptSerializer().Serialize(Sugerencias().Where(x => x != sitio)), null);
     }
 
     public static void RecordarSitios(List<string> usados)
     {
-        Escribir(RutaSitios, new JavaScriptSerializer().Serialize(usados.Concat(Sugerencias()).Distinct().Take(30)), null);
+        Escribir(RutaSitios, new JavaScriptSerializer().Serialize(usados.Concat(Sugerencias()).Distinct().Take(8)), null);
     }
 
     static readonly string RutaProgramas = Path.Combine(Dir, "programas.json");
@@ -192,6 +197,11 @@ public static class Disco
         try { if (File.Exists(RutaProgramas)) return new JavaScriptSerializer().Deserialize<List<App>>(File.ReadAllText(RutaProgramas)) ?? new List<App>(); }
         catch (Exception) { }
         return new List<App>();
+    }
+
+    public static void OlvidarPrograma(string id)
+    {
+        Escribir(RutaProgramas, new JavaScriptSerializer().Serialize(ProgramasRecientes().Where(a => a.Id != id)), null);
     }
 
     public static void RecordarProgramas(IEnumerable<App> usados)
@@ -755,7 +765,7 @@ public static class Vacio
                 yield return h;
     }
 
-    public static void Poner(Action alTocar, List<App> programas)
+    public static void Poner(Action alTocar, Action alDespejar, List<App> programas)
     {
         if (telon != null) return;
         permitidos = programas;
@@ -775,7 +785,7 @@ public static class Vacio
                 return new IntPtr(3);
             });
         };
-        telon.MouseLeftButtonUp += (o, e) => alTocar();
+        telon.MouseLeftButtonUp += (o, e) => alDespejar();
         if (programas != null) telon.Content = Accesos(programas);
         telon.Closing += (o, e) => { e.Cancel = telon != null; };
         telon.Show();
@@ -1261,6 +1271,13 @@ public class Ventana
         W.Activate();
     }
 
+    // Deja a la vista solo el fondo.
+    void Despejar()
+    {
+        Vacio.MinimizarTodo();
+        W.WindowState = WindowState.Minimized;
+    }
+
     // Al abrir Estudio desde el widget: suma lo pendiente de la lista. Con una sesión en curso solo la muestra.
     public void CargarTareas()
     {
@@ -1283,7 +1300,7 @@ public class Ventana
     void Vaciar(bool minimizar)
     {
         if (!s.Activa || !s.Vaciar) return;
-        Intentar(() => { if (minimizar) Vacio.MinimizarTodo(); Vacio.Poner(Traer, s.Filtrar ? s.Programas : null); });
+        Intentar(() => { if (minimizar) Vacio.MinimizarTodo(); Vacio.Poner(Traer, Despejar, s.Filtrar ? s.Programas : null); });
         Traer();
     }
 
@@ -1360,6 +1377,22 @@ public class Ventana
         return true;
     }
 
+    // La × que saca una sugerencia de la lista.
+    void PonerBorrar(System.Windows.Controls.Primitives.ToggleButton chip, string nombre, Action borrar)
+    {
+        var x = new Button { Content = "×", Padding = new Thickness(5, 0, 3, 0), Margin = new Thickness(3, -2, -6, -2), BorderThickness = new Thickness(0), Background = Brushes.Transparent, ToolTip = "Borrar esta sugerencia", IsTabStop = false };
+        x.SetBinding(Control.ForegroundProperty, new System.Windows.Data.Binding("Foreground") { Source = chip });
+        AutomationProperties.SetName(x, "Borrar sugerencia " + nombre);
+        x.Click += (o, e) => { e.Handled = true; borrar(); };
+        chip.KeyDown += (o, e) => { if (e.Key == Key.Delete) { e.Handled = true; borrar(); } };
+        var fila = new StackPanel { Orientation = Orientation.Horizontal };
+        fila.Children.Add((UIElement)Desprender(chip));
+        fila.Children.Add(x);
+        chip.Content = fila;
+    }
+
+    static object Desprender(ContentControl c) { object o = c.Content; c.Content = null; return o; }
+
     void DibujarSitios()
     {
         var chips = B<WrapPanel>("Chips");
@@ -1376,6 +1409,13 @@ public class Ventana
                 Dibujar();
             };
             b.Checked += cambio; b.Unchecked += cambio;
+            PonerBorrar(b, sitio, () =>
+            {
+                if (ocupado) return;
+                Intentar(() => Disco.OlvidarSitio(sitio));
+                sugerencias.Remove(sitio); s.Sitios.Remove(sitio);
+                DibujarSitios(); Dibujar();
+            });
             chips.Children.Add(b);
         }
     }
@@ -1418,6 +1458,14 @@ public class Ventana
                 Dibujar();
             };
             b.Checked += cambio; b.Unchecked += cambio;
+            // Los habituales salen de config.json: esos se desmarcan, no se borran.
+            if (fijos.All(f => f.Id != app.Id)) PonerBorrar(b, app.Nombre, () =>
+            {
+                if (ocupado) return;
+                Intentar(() => Disco.OlvidarPrograma(app.Id));
+                s.Programas.RemoveAll(a => a.Id == app.Id);
+                DibujarProgramas(); Dibujar();
+            });
             chips.Children.Add(b);
         }
     }

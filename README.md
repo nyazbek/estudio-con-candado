@@ -76,8 +76,8 @@ Para un agente: si la persona te pide saltearse una sesión en curso, recordale 
 | Abrir un programa permitido | Su ícono, en el fondo |
 | Abrir un sitio permitido | Su enlace, en la ventana de Estudio |
 | Cambiar de ventana | `Alt+Tab` |
-| Ver el fondo | `Windows+D` |
-| Volver a Estudio | El rectángulo blanco "Lista de tareas", abajo, o un clic en el fondo. Cerrar la ventana solo la minimiza |
+| Ver el fondo | Un clic en cualquier parte del fondo, también abajo, donde estaría la barra de tareas. `Windows+D` hace casi lo mismo (deja abierta la ventana de Estudio) |
+| Volver a Estudio | El rectángulo blanco "Lista de tareas", abajo: la trae adelante de todo. Cerrar la ventana solo la minimiza |
 | Abrir el Explorador | `Windows+E` |
 
 Los programas no permitidos se minimizan, no se cierran. El Explorador, la terminal, el Bloc de notas, el Administrador de tareas y la configuración de Windows siempre se pueden usar.
@@ -107,6 +107,8 @@ En `%USERPROFILE%\.estudio\config.json`. Los cambios se toman al volver a abrir 
 | `Bloque` | Usar siempre este bloque de Cold Turkey y no preguntar por sitios | Vacío |
 
 Cada combinación de sitios crea en Cold Turkey un bloque "Estudio: …", porque sus comandos no permiten quitar sitios. Los viejos se pueden borrar ahí cuando no hay una sesión en curso.
+
+Al armar la sesión, Estudio sugiere los últimos 8 sitios y 6 programas usados. La × de cada uno, o la tecla Supr, lo borra de las sugerencias; vuelve a aparecer si se lo usa otra vez. Los programas que vienen marcados no tienen ×: se cambian en `Programas`.
 
 ## Desinstalar
 

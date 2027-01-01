@@ -25,4 +25,19 @@ Check 'la proxima arranca sin nada elegido' ((Text Permitido) -like 'Sin ninguno
 Check 'y sugiere lo ultimo usado' ([bool](FindName 'nlab.org/nlab/show/HomePage'))
 Type-In TextoTarea 'Sin web'; Click Principal
 Check 'sin sitios bloquea toda la web' (Wait-That {(Text Permitido) -eq 'Toda la web está bloqueada.' -and (Text Detalle) -like 'Período*'})
+$p.Kill(); $null=$p.WaitForExit(5000)
+# Con Vaciar activado se ve la lista de programas. No se empieza ninguna sesión, así que la pantalla no se vacía.
+$h=New-Home ('borrar-'+(Get-Date -f HHmmss)) $ct '' 1 60 '' $true @("$env:WINDIR\notepad.exe")
+[IO.File]::WriteAllText("$h\sitios.json",'["uno.org","arxiv.org","dos.org"]')
+[IO.File]::WriteAllText("$h\programas.json",'[{"Nombre":"Viejo","Id":"viejo.id","Proceso":null},{"Nombre":"Otro","Id":"otro.id","Proceso":null}]')
+function Borrar($n){ (FindName "Borrar sugerencia $n").GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
+Start-App $h; $null=Wait-That {FindName 'Viejo'} 30
+Check 'solo sugiere lo guardado' ((FindName 'uno.org') -and -not (FindName 'overleaf.com'))
+Check 'los habituales no tienen x' ((FindName 'notepad') -and -not (FindName 'Borrar sugerencia notepad'))
+Toggle 'uno.org'; Shot 'borrar'
+Borrar 'uno.org'; Borrar 'arxiv.org'; Borrar 'Viejo'
+Check 'borrar los saca de la ventana y de lo permitido' (Wait-That {-not (FindName 'uno.org') -and -not (FindName 'arxiv.org') -and -not (FindName 'Viejo') -and (Text Permitido) -like 'Sin ninguno*'})
+Check 'y deja el resto' ((FindName 'dos.org') -and (FindName 'Otro'))
+$p.Kill(); $null=$p.WaitForExit(5000); Start-App $h; $null=Wait-That {FindName 'Otro'} 30
+Check 'siguen borrados al reabrir, tambien los de ejemplo' ((FindName 'dos.org') -and -not (FindName 'uno.org') -and -not (FindName 'arxiv.org') -and -not (FindName 'Viejo'))
 }finally{ if($p -and -not $p.HasExited){$p.Kill()}; "ok $ok, mal $mal" }
